@@ -1,77 +1,509 @@
-# Install
-!pip install ibm-watsonx-ai --upgrade
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Interactive Navigation Menu</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@300;400;500&display=swap" rel="stylesheet" />
 
-from ibm_watsonx_ai import APIClient, Credentials
-from ibm_watsonx_ai.experiment import AutoAI
-from ibm_watsonx_ai.helpers import DataConnection
-
-# 1. Authenticate
-credentials = Credentials(
-    api_key="YOUR_IBM_CLOUD_API_KEY",
-    url="https://us-south.ml.cloud.ibm.com"  # region-specific
-)
-client = APIClient(credentials)
-client.set.default_space("YOUR_DEPLOYMENT_SPACE_ID")
-
-# 2. Set up AutoAI experiment
-experiment = AutoAI(credentials, space_id="YOUR_DEPLOYMENT_SPACE_ID")
-
-pipeline_optimizer = experiment.optimizer(
-    name="AutoAI churn model",
-    prediction_type=AutoAI.PredictionType.BINARY,
-    prediction_column="Churn",
-    scoring=AutoAI.Metrics.ROC_AUC_SCORE,
-    max_number_of_estimators=4
-)
-
-# 3. Point to training data (COS or local upload)
-training_data_reference = [DataConnection(
-    connection_asset_id=None,
-    location=None,
-    data_asset_id="YOUR_DATA_ASSET_ID"
-)]
-
-# 4. Run the experiment (asynchronous)
-pipeline_optimizer.fit(
-    training_data_reference=training_data_reference,
-    background_mode=False  # True = fire-and-forget, poll later
-)
-
-# 5. Inspect the leaderboard
-summary = pipeline_optimizer.summary()
-print(summary)
-
-# 6. Pull the best pipeline as a scikit-learn-compatible object
-best_pipeline = pipeline_optimizer.get_pipeline()
-
-# 7. Store the model in the WML repository
-stored_model_details = pipeline_optimizer.get_pipeline_details(pipeline_name="Pipeline_4")
-model_details = client.repository.store_model(
-    model=best_pipeline,
-    meta_props={
-        client.repository.ModelMetaNames.NAME: "AutoAI Churn Model",
-        client.repository.ModelMetaNames.TYPE: "scikit-learn_1.1",
-        client.repository.ModelMetaNames.SOFTWARE_SPEC_ID: client.software_specifications.get_id_by_name("runtime-23.1-py3.10")
+  <style>
+    /* ── Tokens ── */
+    :root {
+      --navy:   #0D1B2A;
+      --indigo: #4F46E5;
+      --gold:   #F5C842;
+      --slate:  #6B7C93;
+      --off-white: #E8E9F3;
+      --nav-h: 68px;
     }
-)
-model_id = client.repository.get_model_id(model_details)
 
-# 8. Deploy it as an online endpoint
-deployment_details = client.deployments.create(
-    artifact_id=model_id,
-    meta_props={
-        client.deployments.ConfigurationMetaNames.NAME: "AutoAI Churn Deployment",
-        client.deployments.ConfigurationMetaNames.ONLINE: {}
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--navy);
+      color: var(--off-white);
+      min-height: 400vh; /* tall enough to scroll */
     }
-)
-deployment_id = client.deployments.get_id(deployment_details)
 
-# 9. Score new data against the deployed endpoint
-scoring_payload = {
-    "input_data": [{
-        "fields": ["age", "tenure", "monthly_charges", "contract_type"],
-        "values": [[45, 12, 79.99, "Month-to-month"]]
-    }]
-}
-predictions = client.deployments.score(deployment_id, scoring_payload)
-print(predictions)
+    /* ══ NAV ══ */
+    #nav {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      z-index: 1000;
+      height: var(--nav-h);
+      display: flex;
+      align-items: center;
+      padding: 0 40px;
+      transition:
+        background 0.4s ease,
+        box-shadow 0.4s ease,
+        backdrop-filter 0.4s ease;
+      /* starts transparent */
+      background: transparent;
+    }
+
+    /* scrolled state */
+    #nav.scrolled {
+      background: rgba(13, 27, 42, 0.72);
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
+      box-shadow: 0 1px 0 rgba(232, 233, 243, 0.07),
+                  0 8px 32px rgba(0, 0, 0, 0.45);
+    }
+
+    /* Logo */
+    .nav-logo {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      color: var(--off-white);
+      text-decoration: none;
+      margin-right: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: color 0.3s;
+    }
+
+    .nav-logo .dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--gold);
+      display: inline-block;
+      transition: transform 0.35s cubic-bezier(.34,1.56,.64,1);
+    }
+
+    .nav-logo:hover .dot {
+      transform: scale(1.6);
+    }
+
+    /* Nav list */
+    .nav-list {
+      list-style: none;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      position: relative;
+    }
+
+    /* Sliding pill indicator */
+    .nav-indicator {
+      position: absolute;
+      top: 50%; left: 0;
+      transform: translateY(-50%);
+      height: 36px;
+      border-radius: 8px;
+      background: rgba(79, 70, 229, 0.22);
+      border: 1px solid rgba(79, 70, 229, 0.4);
+      pointer-events: none;
+      transition:
+        left   0.35s cubic-bezier(.65,0,.35,1),
+        width  0.35s cubic-bezier(.65,0,.35,1),
+        opacity 0.25s;
+      opacity: 0;
+    }
+
+    /* Nav links */
+    .nav-list a {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 0.875rem;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      color: rgba(232, 233, 243, 0.65);
+      text-decoration: none;
+      padding: 8px 16px;
+      border-radius: 8px;
+      display: block;
+      position: relative;
+      transition: color 0.25s;
+    }
+
+    .nav-list a:hover,
+    .nav-list a.active {
+      color: var(--off-white);
+    }
+
+    /* Underline accent on active */
+    .nav-list a::after {
+      content: '';
+      position: absolute;
+      bottom: 5px; left: 50%;
+      transform: translateX(-50%) scaleX(0);
+      width: 16px; height: 2px;
+      border-radius: 2px;
+      background: var(--gold);
+      transition: transform 0.3s cubic-bezier(.34,1.56,.64,1);
+    }
+
+    .nav-list a.active::after {
+      transform: translateX(-50%) scaleX(1);
+    }
+
+    /* CTA button */
+    .nav-cta {
+      margin-left: 20px;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 0.875rem;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      color: var(--navy) !important;
+      background: var(--gold);
+      padding: 9px 20px !important;
+      border-radius: 8px;
+      transition: background 0.25s, transform 0.2s, box-shadow 0.25s !important;
+    }
+
+    .nav-cta:hover {
+      background: #ffd84a;
+      transform: translateY(-1px);
+      box-shadow: 0 4px 18px rgba(245, 200, 66, 0.35);
+      color: var(--navy) !important;
+    }
+
+    .nav-cta::after { display: none !important; }
+
+    /* Mobile hamburger */
+    .hamburger {
+      display: none;
+      flex-direction: column;
+      gap: 5px;
+      cursor: pointer;
+      margin-left: 20px;
+      padding: 4px;
+    }
+
+    .hamburger span {
+      display: block;
+      width: 22px; height: 2px;
+      background: var(--off-white);
+      border-radius: 2px;
+      transition: transform 0.3s, opacity 0.3s;
+    }
+
+    /* ══ DEMO PAGE CONTENT ══ */
+    .section {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      padding: 120px 40px 80px;
+      text-align: center;
+    }
+
+    /* Hero */
+    .hero {
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hero::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(ellipse 80% 60% at 50% 0%, rgba(79,70,229,0.18) 0%, transparent 70%),
+        radial-gradient(ellipse 50% 40% at 80% 80%, rgba(245,200,66,0.08) 0%, transparent 60%);
+      pointer-events: none;
+    }
+
+    .hero-eyebrow {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--gold);
+      margin-bottom: 20px;
+    }
+
+    .hero-title {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: clamp(2.8rem, 7vw, 5.5rem);
+      font-weight: 700;
+      letter-spacing: -0.04em;
+      line-height: 1.04;
+      color: var(--off-white);
+      max-width: 800px;
+      margin-bottom: 24px;
+    }
+
+    .hero-title em {
+      font-style: normal;
+      color: var(--indigo);
+      position: relative;
+    }
+
+    .hero-sub {
+      font-size: 1.1rem;
+      font-weight: 300;
+      color: var(--slate);
+      max-width: 480px;
+      line-height: 1.65;
+      margin-bottom: 40px;
+    }
+
+    .scroll-hint {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      color: var(--slate);
+      font-size: 0.75rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .scroll-hint .arrow {
+      width: 1px; height: 48px;
+      background: linear-gradient(to bottom, var(--slate), transparent);
+      animation: scrollPulse 2s ease-in-out infinite;
+    }
+
+    @keyframes scrollPulse {
+      0%, 100% { opacity: 0.4; transform: scaleY(1); }
+      50%       { opacity: 1;   transform: scaleY(1.15); }
+    }
+
+    /* Other sections */
+    .section-label {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--indigo);
+      margin-bottom: 16px;
+    }
+
+    .section-title {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: clamp(1.8rem, 4vw, 3rem);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      color: var(--off-white);
+      margin-bottom: 16px;
+    }
+
+    .section-body {
+      font-size: 1rem;
+      color: var(--slate);
+      max-width: 500px;
+      line-height: 1.7;
+    }
+
+    #work   { background: rgba(255,255,255,0.015); }
+    #about  { background: rgba(79,70,229,0.06);    }
+    #journal{ background: rgba(255,255,255,0.01);  }
+
+    /* State badge */
+    #state-badge {
+      position: fixed;
+      bottom: 24px; right: 24px;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      padding: 8px 14px;
+      border-radius: 100px;
+      border: 1px solid rgba(232,233,243,0.12);
+      background: rgba(13,27,42,0.85);
+      backdrop-filter: blur(10px);
+      color: var(--slate);
+      transition: color 0.3s;
+    }
+
+    #state-badge.scrolled { color: var(--gold); }
+
+    /* ── Responsive ── */
+    @media (max-width: 720px) {
+      #nav { padding: 0 20px; }
+
+      .nav-list {
+        position: absolute;
+        top: var(--nav-h); left: 0; right: 0;
+        flex-direction: column;
+        gap: 0;
+        background: rgba(13,27,42,0.95);
+        backdrop-filter: blur(20px);
+        border-top: 1px solid rgba(232,233,243,0.06);
+        padding: 12px 0 20px;
+        transform: translateY(-12px);
+        opacity: 0;
+        pointer-events: none;
+        transition: transform 0.35s, opacity 0.3s;
+      }
+
+      .nav-list.open {
+        transform: translateY(0);
+        opacity: 1;
+        pointer-events: all;
+      }
+
+      .nav-list a { padding: 12px 24px; }
+      .nav-indicator { display: none; }
+      .nav-cta { margin: 10px 24px 0; }
+      .hamburger { display: flex; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      * { transition-duration: 0.01ms !important; animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ══ NAV ══ -->
+  <nav id="nav" aria-label="Main navigation">
+    <a href="#home" class="nav-logo">
+      <span class="dot"></span> Meridian
+    </a>
+
+    <ul class="nav-list" id="nav-list">
+      <div class="nav-indicator" id="indicator"></div>
+      <li><a href="#home"    class="active" data-section="home">Home</a></li>
+      <li><a href="#work"    data-section="work">Work</a></li>
+      <li><a href="#about"   data-section="about">About</a></li>
+      <li><a href="#journal" data-section="journal">Journal</a></li>
+      <li><a href="#contact" class="nav-cta">Get in touch</a></li>
+    </ul>
+
+    <button class="hamburger" id="hamburger" aria-label="Toggle menu" aria-expanded="false">
+      <span></span><span></span><span></span>
+    </button>
+  </nav>
+
+  <!-- ══ DEMO CONTENT ══ -->
+  <section class="section hero" id="home">
+    <p class="hero-eyebrow">Creative Studio · Est. 2019</p>
+    <h1 class="hero-title">We design things worth <em>remembering</em></h1>
+    <p class="hero-sub">Meridian crafts digital experiences for brands who refuse to blend in. Scroll down — the nav changes.</p>
+    <div class="scroll-hint">
+      <span>Scroll</span>
+      <div class="arrow"></div>
+    </div>
+  </section>
+
+  <section class="section" id="work">
+    <p class="section-label">Selected Work</p>
+    <h2 class="section-title">Projects that moved the needle</h2>
+    <p class="section-body">From identity systems to interactive campaigns, each project starts with a question: what does this brand need to say that only it can say?</p>
+  </section>
+
+  <section class="section" id="about">
+    <p class="section-label">The Studio</p>
+    <h2 class="section-title">A small team, a strong point of view</h2>
+    <p class="section-body">Six designers. One shared conviction: restraint is the rarest form of boldness. We take on fewer projects so we can do each one properly.</p>
+  </section>
+
+  <section class="section" id="journal">
+    <p class="section-label">Journal</p>
+    <h2 class="section-title">Thinking out loud</h2>
+    <p class="section-body">Notes on craft, color, and the quiet decisions that separate good work from work that lasts.</p>
+  </section>
+
+  <section class="section" id="contact">
+    <p class="section-label">Contact</p>
+    <h2 class="section-title">Let's make something</h2>
+    <p class="section-body">Drop us a line. We read everything and reply within two business days.</p>
+  </section>
+
+  <!-- State badge (demo helper) -->
+  <div id="state-badge">Nav state: default</div>
+
+  <!-- ══ JS ══ -->
+  <script>
+    const nav       = document.getElementById('nav');
+    const badge     = document.getElementById('state-badge');
+    const indicator = document.getElementById('indicator');
+    const navLinks  = document.querySelectorAll('.nav-list a[data-section]');
+    const hamburger = document.getElementById('hamburger');
+    const navList   = document.getElementById('nav-list');
+
+    /* ── Scroll: toggle frosted glass ── */
+    const onScroll = () => {
+      const scrolled = window.scrollY > 40;
+      nav.classList.toggle('scrolled', scrolled);
+      badge.classList.toggle('scrolled', scrolled);
+      badge.textContent = scrolled
+        ? 'Nav state: frosted glass ✦'
+        : 'Nav state: transparent';
+      updateActiveLink();
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll(); // run once on load
+
+    /* ── Active link via IntersectionObserver ── */
+    const sections = document.querySelectorAll('section[id]');
+    const sectionMap = {};
+    sections.forEach(s => sectionMap[s.id] = s);
+
+    const observer = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          navLinks.forEach(a => {
+            const match = a.dataset.section === entry.target.id;
+            a.classList.toggle('active', match);
+          });
+        }
+      });
+    }, { rootMargin: '-40% 0px -55% 0px' });
+
+    sections.forEach(s => observer.observe(s));
+
+    const updateActiveLink = () => {};
+
+    /* ── Indicator pill: follows hovered link ── */
+    const moveIndicator = (target) => {
+      const listRect = document.getElementById('nav-list').getBoundingClientRect();
+      const linkRect = target.getBoundingClientRect();
+      indicator.style.left  = (linkRect.left - listRect.left) + 'px';
+      indicator.style.width = linkRect.width + 'px';
+      indicator.style.opacity = '1';
+    };
+
+    const hideIndicator = () => {
+      indicator.style.opacity = '0';
+    };
+
+    navLinks.forEach(link => {
+      link.addEventListener('mouseenter', () => moveIndicator(link));
+    });
+
+    document.getElementById('nav-list').addEventListener('mouseleave', hideIndicator);
+
+    /* ── Hamburger toggle ── */
+    hamburger.addEventListener('click', () => {
+      const open = navList.classList.toggle('open');
+      hamburger.setAttribute('aria-expanded', open);
+      // animate the three bars
+      const bars = hamburger.querySelectorAll('span');
+      if (open) {
+        bars[0].style.transform = 'translateY(7px) rotate(45deg)';
+        bars[1].style.opacity   = '0';
+        bars[2].style.transform = 'translateY(-7px) rotate(-45deg)';
+      } else {
+        bars.forEach(b => { b.style.transform = ''; b.style.opacity = ''; });
+      }
+    });
+
+    // Close mobile menu on link click
+    navLinks.forEach(link => {
+      link.addEventListener('click', () => {
+        navList.classList.remove('open');
+        hamburger.setAttribute('aria-expanded', false);
+        hamburger.querySelectorAll('span').forEach(b => {
+          b.style.transform = ''; b.style.opacity = '';
+        });
+      });
+    });
+  </script>
+</body>
+</html>
