@@ -1,0 +1,77 @@
+# Install
+!pip install ibm-watsonx-ai --upgrade
+
+from ibm_watsonx_ai import APIClient, Credentials
+from ibm_watsonx_ai.experiment import AutoAI
+from ibm_watsonx_ai.helpers import DataConnection
+
+# 1. Authenticate
+credentials = Credentials(
+    api_key="YOUR_IBM_CLOUD_API_KEY",
+    url="https://us-south.ml.cloud.ibm.com"  # region-specific
+)
+client = APIClient(credentials)
+client.set.default_space("YOUR_DEPLOYMENT_SPACE_ID")
+
+# 2. Set up AutoAI experiment
+experiment = AutoAI(credentials, space_id="YOUR_DEPLOYMENT_SPACE_ID")
+
+pipeline_optimizer = experiment.optimizer(
+    name="AutoAI churn model",
+    prediction_type=AutoAI.PredictionType.BINARY,
+    prediction_column="Churn",
+    scoring=AutoAI.Metrics.ROC_AUC_SCORE,
+    max_number_of_estimators=4
+)
+
+# 3. Point to training data (COS or local upload)
+training_data_reference = [DataConnection(
+    connection_asset_id=None,
+    location=None,
+    data_asset_id="YOUR_DATA_ASSET_ID"
+)]
+
+# 4. Run the experiment (asynchronous)
+pipeline_optimizer.fit(
+    training_data_reference=training_data_reference,
+    background_mode=False  # True = fire-and-forget, poll later
+)
+
+# 5. Inspect the leaderboard
+summary = pipeline_optimizer.summary()
+print(summary)
+
+# 6. Pull the best pipeline as a scikit-learn-compatible object
+best_pipeline = pipeline_optimizer.get_pipeline()
+
+# 7. Store the model in the WML repository
+stored_model_details = pipeline_optimizer.get_pipeline_details(pipeline_name="Pipeline_4")
+model_details = client.repository.store_model(
+    model=best_pipeline,
+    meta_props={
+        client.repository.ModelMetaNames.NAME: "AutoAI Churn Model",
+        client.repository.ModelMetaNames.TYPE: "scikit-learn_1.1",
+        client.repository.ModelMetaNames.SOFTWARE_SPEC_ID: client.software_specifications.get_id_by_name("runtime-23.1-py3.10")
+    }
+)
+model_id = client.repository.get_model_id(model_details)
+
+# 8. Deploy it as an online endpoint
+deployment_details = client.deployments.create(
+    artifact_id=model_id,
+    meta_props={
+        client.deployments.ConfigurationMetaNames.NAME: "AutoAI Churn Deployment",
+        client.deployments.ConfigurationMetaNames.ONLINE: {}
+    }
+)
+deployment_id = client.deployments.get_id(deployment_details)
+
+# 9. Score new data against the deployed endpoint
+scoring_payload = {
+    "input_data": [{
+        "fields": ["age", "tenure", "monthly_charges", "contract_type"],
+        "values": [[45, 12, 79.99, "Month-to-month"]]
+    }]
+}
+predictions = client.deployments.score(deployment_id, scoring_payload)
+print(predictions)
